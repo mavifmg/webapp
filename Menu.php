@@ -53,7 +53,7 @@ $DataNascimento = $_SESSION['DataNascimento'];
                         <a href="cadastrocrianças.html">
                             <button type="button" class="BotaoCadastrar">Cadastro de Crianças</button>
                         </a>
-                        <a href="Alertas.php">
+                        <a href="Alertas.html">
                             <button type="button" class="BotaoCadastrar">Alertas</button>
                         </a>
                         <a href="VacinasDisponiveis.php">
@@ -72,13 +72,6 @@ $DataNascimento = $_SESSION['DataNascimento'];
                     </div>
 
                 </form>
-
-                <div class="CartaoLocalizacao" style="text-align: center;">
-                    <h3>Sua localização</h3>
-                    <div id="resultado">
-                        Obtendo sua localização...
-                    </div>
-                </div>
 
                 <script>
 
