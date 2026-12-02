@@ -2,7 +2,66 @@
 
 session_start();
 require_once "Conexao.php";
+require_once "Geocodificacao.php";
 
+// BUSCAR AS COMORBIDADES CADASTRADAS NO BANCO
+$listaComorbidades = [];
+
+$sqlComorbidades = 'SELECT "comorbidade" FROM comorbidade ORDER BY "comorbidade"';
+
+$resultadoComorbidades = pg_query($conn, $sqlComorbidades);
+
+if ($resultadoComorbidades !== false) {
+    while ($linha = pg_fetch_assoc($resultadoComorbidades)) {
+        $listaComorbidades[] = $linha["comorbidade"];
+    }
+}
+
+function validarCPF($cpf)
+{
+    $cpf = preg_replace('/\D/', '', $cpf);
+
+    if (strlen($cpf) !== 11) {
+        return false;
+    }
+
+    // Impede sequências como 00000000000 e 11111111111
+    if (preg_match('/^(\d)\1{10}$/', $cpf)) {
+        return false;
+    }
+
+    // Calcula o primeiro dígito verificador
+    $soma = 0;
+
+    for ($i = 0; $i < 9; $i++) {
+        $soma += (int) $cpf[$i] * (10 - $i);
+    }
+
+    $resto = ($soma * 10) % 11;
+
+    if ($resto === 10) {
+        $resto = 0;
+    }
+
+    if ($resto !== (int) $cpf[9]) {
+        return false;
+    }
+
+    // Calcula o segundo dígito verificador
+    $soma = 0;
+
+    for ($i = 0; $i < 10; $i++) {
+        $soma += (int) $cpf[$i] * (11 - $i);
+    }
+
+    $resto = ($soma * 10) % 11;
+
+    if ($resto === 10) {
+        $resto = 0;
+    }
+
+    return $resto === (int) $cpf[10];
+}
 
 // ======================================================
 // VERIFICAR SE O USUÁRIO ESTÁ LOGADO
@@ -14,7 +73,6 @@ if (!isset($_SESSION['CPF'])) {
 }
 
 $CPF = $_SESSION['CPF'];
-
 
 // ======================================================
 // EDITAR DADOS
@@ -29,11 +87,32 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["editar"])) {
     $DataNascimento = $_POST["DataNascimento"] ?? "";
     $EMAIL = $_POST["EMAIL"] ?? "";
     $Celular = $_POST["Celular"] ?? "";
-    $EnderecoUsuario = $_POST["EnderecoUsuario"] ?? "";
-    $Comorbidades = $_POST["Comorbidades"] ?? "";
+    $CEP = $_POST["CEP"] ?? "";
+    $NumCasa = $_POST["NumCasa"] ?? "";
 
+    // RECEBER AS COMORBIDADES SELECIONADAS
+    $ComorbidadesSelecionadas = $_POST["Comorbidades"] ?? [];
+
+    // Garantir que o valor recebido seja um array
+    if (!is_array($ComorbidadesSelecionadas)) {
+        $ComorbidadesSelecionadas = [];
+    }
+
+    // Aceitar somente comorbidades existentes no banco de dados
+    $ComorbidadesSelecionadas = array_values(
+        array_intersect(
+            $ComorbidadesSelecionadas,
+            $listaComorbidades
+        )
+    );
+
+    // Transformar as opções selecionadas em uma única string
+    $Comorbidades = implode(", ", $ComorbidadesSelecionadas);
+
+    $Genero = $_POST["Genero"] ?? "";
     $Indigena = isset($_POST["Indigena"]) ? 'true' : 'false';
 
+    $coordenadas = obterCoordenadas($CEP, $NumCasa);
 
     // ==================================================
     // VERIFICAR CAMPOS OBRIGATÓRIOS
@@ -44,10 +123,11 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["editar"])) {
         empty($DataNascimento) ||
         empty($EMAIL) ||
         empty($Celular) ||
-        empty($EnderecoUsuario) ||
-        empty($Comorbidades)
+        empty($CEP) ||
+        empty($NumCasa) ||
+        empty($Comorbidades) ||
+        empty($Genero)
     ) {
-
         $_SESSION["erro_editar"] =
             "Preencha todos os campos obrigatórios.";
 
@@ -55,6 +135,30 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["editar"])) {
         exit();
     }
 
+    if (!validarCPF($CPF)) {
+        $_SESSION['erro_editar'] =
+            "CPF inválido. Verifique os números digitados.";
+
+        header("Location: DadosUser.php");
+        exit();
+    }
+
+    if ($coordenadas === false) {
+        $_SESSION['erro_editar'] = "Não foi possível obter as coordenadas do endereço fornecido. Por favor, verifique o endereço e tente novamente.";
+
+        header("Location: DadosUser.php");
+        exit();
+    }
+
+    $LatitudeUser = $coordenadas["latitude"];
+    $LongitudeUser = $coordenadas["longitude"];
+
+    // PARTE 4: MOSTRAR AS COORDENADAS OBTIDAS PELA API
+    // echo "Endereço: " . htmlspecialchars($CEP) . ", " . htmlspecialchars($NumCasa) . "<br>";
+    // echo "Latitude: " . htmlspecialchars($LatitudeUser) . "<br>";
+    // echo "Longitude: " . htmlspecialchars($LongitudeUser) . "<br>";
+
+    // exit();
 
     // ==================================================
     // ATUALIZAR NO BANCO
@@ -65,12 +169,15 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["editar"])) {
                 "DataNascimento" = $2,
                 "EMAIL" = $3,
                 "Celular" = $4,
-                "EnderecoUsuario" = $5,
-                "Indigena" = $6,
-                "Comorbidades" = $7
-            WHERE "CPF" = $8';
-
-
+                "CEP" = $5,
+                "NumCasa" = $6,
+                "Indigena" = $7,
+                "Comorbidades" = $8,
+                "Genero" = $9,
+                "LatitudeUser" = $10,
+                "LongitudeUser" = $11
+            WHERE "CPF" = $12
+              AND "DataNascimento" = $2';
 
     $resultado = pg_query_params(
         $conn,
@@ -80,13 +187,16 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["editar"])) {
             $DataNascimento,
             $EMAIL,
             $Celular,
-            $EnderecoUsuario,
+            $CEP,
+            $NumCasa,
             $Indigena,
             $Comorbidades,
+            $Genero,
+            $LatitudeUser,
+            $LongitudeUser,
             $CPF_antigo
         ]
     );
-
 
     // ==================================================
     // VERIFICAR RESULTADO
@@ -107,11 +217,9 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["editar"])) {
             pg_last_error($conn);
     }
 
-
     header("Location: DadosUser.php");
     exit();
 }
-
 
 // ======================================================
 // EXCLUIR CONTA
@@ -123,19 +231,16 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["excluir"])) {
             FROM cadastro
             WHERE "CPF" = $1';
 
-
     $resultado = pg_query_params(
         $conn,
         $sql,
         [$CPF]
     );
 
-
     if (
         $resultado === false ||
         pg_num_rows($resultado) === 0
     ) {
-
         $_SESSION["erro_usuario"] =
             "Usuário não encontrado.";
 
@@ -143,18 +248,15 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["excluir"])) {
         exit();
     }
 
-
     // Excluir usuário
     $sql = 'DELETE FROM cadastro
             WHERE "CPF" = $1';
-
 
     $resultado = pg_query_params(
         $conn,
         $sql,
         [$CPF]
     );
-
 
     if ($resultado !== false) {
 
@@ -174,7 +276,6 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["excluir"])) {
     }
 }
 
-
 // ======================================================
 // BUSCAR DADOS DO USUÁRIO
 // ======================================================
@@ -184,13 +285,16 @@ $sql = 'SELECT
             "DataNascimento",
             "EMAIL",
             "Celular",
-            "EnderecoUsuario",
+            "CEP",
+            "NumCasa",
             "Indigena",
             "Comorbidades",
-            "Autorizacao_Loc"
+            "Genero",
+            "Autorizacao_Loc",
+            "LatitudeUser",
+            "LongitudeUser"
         FROM cadastro
         WHERE "CPF" = $1';
-
 
 $result = pg_query_params(
     $conn,
@@ -198,295 +302,328 @@ $result = pg_query_params(
     [$CPF]
 );
 
-
 if ($result === false) {
-
     die(
         "Erro na consulta: " .
         pg_last_error($conn)
     );
 }
 
-
 $usuario = pg_fetch_assoc($result);
 
-
 if (!$usuario) {
-
     die("Usuário não encontrado.");
 }
 
 ?>
 
-
 <!DOCTYPE html>
 <html lang="pt-br">
 
 <head>
-
     <meta charset="UTF-8">
-
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>AquiVacina | Dados do Usuário</title>
 
     <link rel="stylesheet" href="AquiVacina.css">
-
 </head>
 
-
-<body class="DadosUser">
-
+<body class="Menu">
 
     <div class="LocDadosUser">
+        <div class="LocMenu">
+            <div class="FundoLog">
 
-        <div class="FundoDadosUser">
+                <?php include "Logo.php"; ?>
 
-            <div class="LocInformacoesUbs">
+                <br>
 
-                <a href="Menu.php">
+                <div class="DadosUser">
 
-                    <button type="button">
-                        Voltar
-                    </button>
+                    <a href="Menu.php">
+                        <a href="Menu.php" class="Voltar">
+                            ←
+                        </a>
+                    </a>
 
-                </a>
-
-
-                <h1>
-
-                    Dados do CPF:
-
-                    <?php
-                    echo htmlspecialchars($usuario["CPF"]);
-                    ?>
-
-                </h1>
-
-
-                <div class="Dados">
-
-                    <p>
-
-                        <strong>
-                            Data de Nascimento:
-                        </strong>
-
+                    <h1>
+                        Dados do CPF:
                         <?php
-                        echo htmlspecialchars(
-                            $usuario["DataNascimento"]
-                        );
+                        echo htmlspecialchars($usuario["CPF"]);
                         ?>
+                    </h1>
 
-                    </p>
+                    <div class="Dados">
 
+                        <p>
+                            <strong>Data de Nascimento:</strong>
 
-                    <p>
+                            <?php
+                            echo htmlspecialchars(
+                                $usuario["DataNascimento"]
+                            );
+                            ?>
+                        </p>
 
-                        <strong>
-                            Email:
-                        </strong>
+                        <p>
+                            <strong>Email:</strong>
 
-                        <?php
-                        echo htmlspecialchars(
-                            $usuario["EMAIL"]
-                        );
-                        ?>
+                            <?php
+                            echo htmlspecialchars(
+                                $usuario["EMAIL"]
+                            );
+                            ?>
+                        </p>
 
-                    </p>
+                        <p>
+                            <strong>Celular:</strong>
 
+                            <?php
+                            echo htmlspecialchars(
+                                $usuario["Celular"]
+                            );
+                            ?>
+                        </p>
 
-                    <p>
+                        <p>
+                            <strong>Endereço:</strong>
 
-                        <strong>
-                            Celular:
-                        </strong>
+                            CEP:
+                            <?= htmlspecialchars($usuario['CEP'] ?? '') ?>
 
-                        <?php
-                        echo htmlspecialchars(
-                            $usuario["Celular"]
-                        );
-                        ?>
+                            Num:
+                            <?= htmlspecialchars($usuario['NumCasa'] ?? '') ?>
+                        </p>
 
-                    </p>
+                        </p>
 
+                        <p>
+                            <strong>Gênero:</strong>
 
-                    <p>
+                            <?php
+                            echo htmlspecialchars(
+                                $usuario["Genero"]
+                            );
+                            ?>
 
-                        <strong>
-                            Endereço:
-                        </strong>
+                        <p>
+                            <strong>Comorbidades:</strong>
 
-                        <?php
-                        echo htmlspecialchars(
-                            $usuario["EnderecoUsuario"]
-                        );
-                        ?>
+                            <?php
+                            echo htmlspecialchars(
+                                $usuario["Comorbidades"]
+                            );
+                            ?>
+                        </p>
 
-                    </p>
+                        <p>
+                            <strong>Indígena:</strong>
 
+                            <?php
+                            echo $usuario["Indigena"] === "t"
+                                ? "Sim"
+                                : "Não";
+                            ?>
+                        </p>
 
+                        <p>
+                            <strong>Autorização Local:</strong>
 
+                            <?php
+                            echo $usuario["Autorizacao_Loc"] === "t"
+                                ? "Sim"
+                                : "Não";
+                            ?>
+                        </p>
 
+                    </div>
+                </div>
 
-                    <p>
+                <!-- ==================================================
+                     FORMULÁRIO DE EDIÇÃO
+                =================================================== -->
 
-                        <strong>
-                            Indígena:
-                        </strong>
+                <div class="DadosUsuario">
 
+                    <h1>Dados do Usuário</h1>
 
-                        <?php
+                    <form action="DadosUser.php" method="POST" id="formUsuario">
 
-                        echo $usuario["Indigena"] === "t"
-                            ? "Sim"
-                            : "Não";
+                        <!-- CPF -->
+                        <label for="CPF">CPF</label>
 
-                        ?>
+                        <input
+                            type="text"
+                            name="CPF"
+                            id="CPF"
+                            value="<?php echo htmlspecialchars($usuario["CPF"]); ?>"
+                            readonly
+                        >
 
-                    </p>
+                        <!-- DATA DE NASCIMENTO -->
+                        <label for="DataNascimento">Data de Nascimento</label>
 
+                        <input
+                            type="date"
+                            name="DataNascimento"
+                            id="DataNascimento"
+                            value="<?php echo htmlspecialchars($usuario["DataNascimento"]); ?>"
+                            readonly
+                        >
 
-                    <p>
+                        <!-- EMAIL -->
+                        <label for="EMAIL">Email</label>
 
-                        <strong>
-                            Comorbidades:
-                        </strong>
+                        <input
+                            type="email"
+                            name="EMAIL"
+                            id="EMAIL"
+                            value="<?php echo htmlspecialchars($usuario["EMAIL"]); ?>"
+                            readonly
+                        >
 
-                        <?php
-                        echo htmlspecialchars(
-                            $usuario["Comorbidades"]
-                        );
-                        ?>
+                        <!-- CELULAR -->
+                        <label for="Celular">Celular</label>
 
-                    </p>
+                        <input
+                            type="text"
+                            name="Celular"
+                            id="Celular"
+                            value="<?php echo htmlspecialchars($usuario["Celular"]); ?>"
+                            readonly
+                        >
 
+                        <!-- ENDEREÇO -->
+                        <label for="CEP">CEP</label>
 
-                    <p>
+                        <input
+                            type="text"
+                            name="CEP"
+                            id="CEP"
+                            value="<?php echo htmlspecialchars($usuario["CEP"]); ?>"
+                            readonly
+                        >
 
-                        <strong>
-                            Autorização Local:
-                        </strong>
+                        <label for="numcasa">Número da Casa</label>
 
+                        <input
+                            type="text"
+                            name="NumCasa"
+                            id="NumCasa"
+                            value="<?php echo htmlspecialchars($usuario["NumCasa"]); ?>"
+                            readonly
+                        >
 
-                        <?php
+                        <!-- COMORBIDADES -->
+                        <div class="CampoComorbidades">
 
-                        echo $usuario["Autorizacao_Loc"] === "t"
-                            ? "Sim"
-                            : "Não";
+                            <label id="comorbidades">Comorbidades:</label>
 
-                        ?>
+                            <div class="ListaComorbidades">
 
-                    </p>
+                                <?php if (!empty($listaComorbidades)): ?>
+
+                                    <?php foreach ($listaComorbidades as $comorbidade): ?>
+
+                                        <label class="CheckboxComorbidade">
+
+                                            <input
+                                                type="checkbox"
+                                                name="Comorbidades[]"
+                                                value="<?php echo htmlspecialchars($comorbidade, ENT_QUOTES, 'UTF-8'); ?>"
+                                                <?php echo in_array($comorbidade, explode(", ", $usuario["Comorbidades"])) ? "checked" : ""; ?>
+                                                disabled
+                                            >
+
+                                            <span>
+                                                <?php echo htmlspecialchars($comorbidade, ENT_QUOTES, 'UTF-8'); ?>
+                                            </span>
+
+                                        </label>
+
+                                    <?php endforeach; ?>
+
+                                <?php else: ?>
+
+                                    <p>Nenhuma comorbidade cadastrada no momento.</p>
+
+                                <?php endif; ?>
+
+                            </div>
+                        </div>
+
+                        <!-- GÊNERO -->
+                        <div class="CampoGenero">
+
+                            <label id="genero">Gênero:</label><br>
+
+                            <label>
+                                Masculino
+
+                                <input
+                                    type="radio"
+                                    name="Genero"
+                                    value="Masculino"
+                                    <?php echo ($usuario["Genero"] === "Masculino") ? "checked" : ""; ?>
+                                    disabled
+                                >
+                            </label>
+
+                            <label>
+                                Feminino
+
+                                <input
+                                    type="radio"
+                                    name="Genero"
+                                    value="Feminino"
+                                    <?php echo ($usuario["Genero"] === "Feminino") ? "checked" : ""; ?>
+                                    disabled
+                                >
+                            </label>
+
+                            <label>
+                                Outro
+
+                                <input
+                                    type="radio"
+                                    name="Genero"
+                                    value="Outro"
+                                    <?php echo ($usuario["Genero"] === "Outro") ? "checked" : ""; ?>
+                                    disabled
+                                >
+                            </label>
+
+                        </div>
 
                 </div>
 
-            </div>
-
-        </div>
-
-
-        <!-- ==================================================
-             FORMULÁRIO DE EDIÇÃO
-        =================================================== -->
-
-        <div class="DadosUsuario">
-
-            <h1>
-                Dados do Usuário
-            </h1>
-
-
-            <form action="DadosUser.php" method="POST" id="formUsuario">
-
-
-                <!-- CPF -->
-
-                <label for="CPF">
-                    CPF
-                </label>
-
-                <input type="text" name="CPF" id="CPF" value="<?php echo htmlspecialchars($usuario["CPF"]); ?>"
-                    readonly>
-
-
-                <!-- DATA DE NASCIMENTO -->
-
-                <label for="DataNascimento">
-                    Data de Nascimento
-                </label>
-
-                <input type="date" name="DataNascimento" id="DataNascimento"
-                    value="<?php echo htmlspecialchars($usuario["DataNascimento"]); ?>" readonly>
-
-
-                <!-- EMAIL -->
-
-                <label for="EMAIL">
-                    Email
-                </label>
-
-                <input type="email" name="EMAIL" id="EMAIL" value="<?php echo htmlspecialchars($usuario["EMAIL"]); ?>"
-                    readonly>
-
-
-                <!-- CELULAR -->
-
-                <label for="Celular">
-                    Celular
-                </label>
-
-                <input type="text" name="Celular" id="Celular"
-                    value="<?php echo htmlspecialchars($usuario["Celular"]); ?>" readonly>
-
-
-                <!-- ENDEREÇO -->
-
-                <label for="EnderecoUsuario">
-                    Endereço
-                </label>
-
-                <input type="text" name="EnderecoUsuario" id="EnderecoUsuario"
-                    value="<?php echo htmlspecialchars($usuario["EnderecoUsuario"]); ?>" readonly>
-
-
-                <!-- COMORBIDADES -->
-
-                <label for="Comorbidades">
-                    Comorbidades
-                </label>
-
-                <input type="text" name="Comorbidades" id="Comorbidades"
-                    value="<?php echo htmlspecialchars($usuario["Comorbidades"]); ?>" readonly>
-
-
                 <!-- INDÍGENA -->
-
                 <label id="indigena">
 
-                    <input type="checkbox" name="Indigena" id="Indigena" value="true" <?php
-
-                    if ($usuario["Indigena"] === "t") {
-                        echo "checked";
-                    }
-
-                    ?> disabled>
+                    <input
+                        type="checkbox"
+                        name="Indigena"
+                        id="Indigena"
+                        value="true"
+                        <?php
+                        if ($usuario["Indigena"] === "t") {
+                            echo "checked";
+                        }
+                        ?>
+                        disabled
+                    >
 
                     Sou indígena
 
                 </label>
 
-
                 <br>
                 <br>
-
 
                 <!-- MENSAGEM DE ERRO -->
-
                 <?php
-
                 if (isset($_SESSION["erro_editar"])) {
-
                     echo "<p class='text-danger'>" .
                         htmlspecialchars(
                             $_SESSION["erro_editar"]
@@ -495,16 +632,11 @@ if (!$usuario) {
 
                     unset($_SESSION["erro_editar"]);
                 }
-
                 ?>
 
-
                 <!-- MENSAGEM DE SUCESSO -->
-
                 <?php
-
                 if (isset($_SESSION["sucesso_editar"])) {
-
                     echo "<p class='text-success'>" .
                         htmlspecialchars(
                             $_SESSION["sucesso_editar"]
@@ -513,125 +645,316 @@ if (!$usuario) {
 
                     unset($_SESSION["sucesso_editar"]);
                 }
-
                 ?>
 
-
                 <!-- BOTÃO EDITAR -->
-
-                <button class="BotaoCadastrar" type="button" id="BEditar">
-
+                <button
+                    class="BotaoCadastrar"
+                    type="button"
+                    id="BEditar"
+                >
                     Editar
-
                 </button>
-
 
                 <!-- BOTÃO SALVAR -->
-
-                <button class="BotaoCadastrar" type="submit" name="editar" id="BSalvar" style="display: none;">
-
+                <button
+                    class="BotaoCadastrar"
+                    type="submit"
+                    name="editar"
+                    id="BSalvar"
+                    style="display: none;"
+                >
                     Salvar alteração
-
                 </button>
 
+                </form>
 
-            </form>
+                <!-- ==================================================
+                     FORMULÁRIO DE EXCLUSÃO
+                =================================================== -->
 
+                <form
+                    action="DadosUser.php"
+                    method="POST"
+                    onsubmit="return confirm('Tem certeza que deseja excluir sua conta?');"
+                >
 
-            <!-- ==================================================
-                 FORMULÁRIO DE EXCLUSÃO
-            =================================================== -->
+                    <button
+                        class="BotaoCadastrar"
+                        type="submit"
+                        name="excluir"
+                    >
+                        Excluir conta
+                    </button>
 
-            <form action="DadosUser.php" method="POST"
-                onsubmit="return confirm('Tem certeza que deseja excluir sua conta?');">
+                </form>
 
-                <button class="BotaoCadastrar" type="submit" name="excluir">
-
-                    Excluir conta
-
-                </button>
-
-            </form>
-
-
+            </div>
         </div>
-
-
     </div>
+</div>
 
+<!-- ======================================================
+     JAVASCRIPT DO BOTÃO EDITAR
+======================================================= -->
 
-    <!-- ======================================================
-         JAVASCRIPT DO BOTÃO EDITAR
-    ======================================================= -->
+<script>
+    document.addEventListener("DOMContentLoaded", function () {
 
-    <script>
+        const botaoEditar =
+            document.getElementById("BEditar");
 
-        document.addEventListener("DOMContentLoaded", function () {
+        const botaoSalvar =
+            document.getElementById("BSalvar");
 
+        const campos = [
+            document.getElementById("CPF"),
+            document.getElementById("DataNascimento"),
+            document.getElementById("EMAIL"),
+            document.getElementById("Celular"),
+            document.getElementById("CEP"),
+            document.getElementById("NumCasa"),
 
-            const botaoEditar =
-                document.getElementById("BEditar");
+            /*document.getElementById("Comorbidades"),*/
 
+            document.getElementById("Indigena")
+        ];
 
-            const botaoSalvar =
-                document.getElementById("BSalvar");
+        const checkboxesComorbidades = document.querySelectorAll(
+            'input[name="Comorbidades[]"]'
+        );
 
+        const camposGenero = document.querySelectorAll(
+            'input[name="Genero"]'
+        );
 
-            const campos = [
+        botaoEditar.addEventListener("click", function () {
 
-                document.getElementById("CPF"),
-
-                document.getElementById("DataNascimento"),
-
-                document.getElementById("EMAIL"),
-
-                document.getElementById("Celular"),
-
-                document.getElementById("EnderecoUsuario"),
-
-                document.getElementById("Comorbidades"),
-
-                document.getElementById("Indigena")
-
-            ];
-
-
-            botaoEditar.addEventListener("click", function () {
-
-
-                campos.forEach(function (campo) {
-
-
-                    if (campo.type === "checkbox") {
-
-                        campo.disabled = false;
-
-                    } else {
-
-                        campo.removeAttribute("readonly");
-
-                    }
-
-                });
-
-
-                // Esconder botão Editar
-
-                botaoEditar.style.display = "none";
-
-
-                // Mostrar botão Salvar
-
-                botaoSalvar.style.display = "inline-block";
-
-
+            campos.forEach(function (campo) {
+                if (campo) {
+                    campo.removeAttribute("readonly");
+                    campo.disabled = false;
+                }
             });
+
+            // Habilitar as comorbidades
+            checkboxesComorbidades.forEach(function (checkbox) {
+                checkbox.disabled = false;
+            });
+
+            // Habilitar as opções de gênero
+            camposGenero.forEach(function (radio) {
+                radio.disabled = false;
+            });
+
+            botaoSalvar.style.display = "block";
+            botaoEditar.style.display = "none";
 
         });
 
-    </script>
+    });
+</script>
 
+<script>
+    let cpfVerificado = "";
+    let cpfEmVerificacao = false;
+    let tentativaVerificacao = 0;
+
+    /*
+    const campoCPF = document.getElementById("CPF");
+    const erroCPF = document.getElementById("erroCPF");
+    const campoData = document.getElementById("DataNascimento");
+    */
+
+    const botaoEditar = document.getElementById("BEditar");
+    const botaoSalvar = document.getElementById("BSalvar");
+
+    function mostrarResultadoCPF(mensagem, valido) {
+        erroCPF.textContent = mensagem;
+        erroCPF.hidden = false;
+
+        erroCPF.classList.toggle("text-success", valido);
+        erroCPF.classList.toggle("text-danger", !valido);
+
+        campoCPF.setAttribute("aria-invalid", String(!valido));
+    }
+
+    async function verificarCPFNoBanco() {
+        const cpf = campoCPF.value.replace(/\D/g, "");
+        const tentativaAtual = ++tentativaVerificacao;
+
+        cpfVerificado = "";
+
+        if (!cpf) {
+            mostrarResultadoCPF("Digite o CPF.", false);
+            return false;
+        }
+
+        mostrarResultadoCPF("Verificando CPF...", false);
+
+        try {
+            const resposta = await fetch("VerificarCPF.php", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded"
+                },
+                body: new URLSearchParams({ CPF: cpf })
+            });
+
+            const dados = await resposta.json();
+
+            // Ignora respostas de verificações anteriores
+            if (tentativaAtual !== tentativaVerificacao) {
+                return false;
+            }
+
+            if (!resposta.ok || dados.erro) {
+                mostrarResultadoCPF(
+                    dados.erro || "Não foi possível verificar o CPF.",
+                    false
+                );
+
+                return false;
+            }
+
+            if (!dados.valido || dados.cadastrado) {
+                mostrarResultadoCPF(
+                    dados.mensagem || "CPF inválido ou já cadastrado.",
+                    false
+                );
+
+                return false;
+            }
+
+            cpfVerificado = cpf;
+
+            mostrarResultadoCPF(
+                dados.mensagem || "CPF válido e disponível!",
+                true
+            );
+
+            return true;
+
+        } catch (erro) {
+            if (tentativaAtual === tentativaVerificacao) {
+                mostrarResultadoCPF(
+                    "Erro de conexão ao verificar o CPF.",
+                    false
+                );
+            }
+
+            return false;
+        }
+    }
+
+    // Verifica quando o usuário sai do campo CPF
+    campoCPF.addEventListener("blur", verificarCPFNoBanco);
+
+    // Se o CPF mudar, invalida a verificação anterior
+    campoCPF.addEventListener("input", function () {
+        tentativaVerificacao++;
+        cpfVerificado = "";
+        erroCPF.hidden = true;
+        campoCPF.removeAttribute("aria-invalid");
+    });
+
+    // Confere novamente antes de salvar
+    document.getElementById("formUsuario").addEventListener(
+        "submit",
+        async function (evento) {
+
+            const cpf = campoCPF.value.replace(/\D/g, "");
+
+            if (cpfVerificado !== cpf) {
+                evento.preventDefault();
+
+                const valido = await verificarCPFNoBanco();
+
+                if (valido) {
+                    this.submit();
+                }
+            }
+        }
+    );
+
+    function mostrarErro(mensagem) {
+        erroCPF.textContent = mensagem;
+        erroCPF.hidden = false;
+        erroCPF.classList.remove("text-success");
+        erroCPF.classList.add("text-danger");
+        campoCPF.setAttribute("aria-invalid", "true");
+    }
+
+    campoCPF.addEventListener("blur", async function () {
+        erroCPF.classList.remove("text-success");
+        erroCPF.classList.add("text-danger");
+
+        await verificarCPFNoBanco();
+    });
+
+    campoCPF.addEventListener("input", function () {
+        // Obriga a verificar novamente se o CPF for alterado
+        cpfVerificado = "";
+        tentativaVerificacao++;
+        cpfEmVerificacao = false;
+
+        erroCPF.hidden = true;
+        campoCPF.removeAttribute("aria-invalid");
+        erroCPF.classList.remove("text-success");
+        erroCPF.classList.add("text-danger");
+    });
+
+    campoData.addEventListener("focus", async function (evento) {
+        const cpf = campoCPF.value.replace(/\D/g, "");
+
+        if (cpfEmVerificacao) {
+            evento.preventDefault();
+            campoCPF.focus();
+            return;
+        }
+
+        if (cpfVerificado !== cpf) {
+            evento.preventDefault();
+
+            const valido = await verificarCPFNoBanco();
+
+            if (valido && document.activeElement === campoCPF) {
+                campoData.focus();
+            } else {
+                campoCPF.focus();
+            }
+        }
+    });
+</script>
+
+<script>
+    const campoEmail = document.getElementById("EMAIL");
+    const erroEmail = document.getElementById("erroEmail");
+
+    function validarFormatoEmail() {
+        const email = campoEmail.value.trim();
+
+        if (
+            email === "" ||
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+        ) {
+            erroEmail.textContent =
+                "Digite um endereço de e-mail válido.";
+
+            erroEmail.hidden = false;
+            campoEmail.setAttribute("aria-invalid", "true");
+
+            return false;
+        }
+
+        erroEmail.hidden = true;
+        campoEmail.removeAttribute("aria-invalid");
+
+        return true;
+    }
+
+    campoEmail.addEventListener("blur", validarFormatoEmail);
+</script>
 
 </body>
-
 </html>

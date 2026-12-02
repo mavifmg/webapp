@@ -39,21 +39,21 @@ $DataNascimento = $_SESSION['DataNascimento'];
 
         <div class="FundoLog">
 
+            <h1>Bem-vindo ao AquiVacina!</h1>
+
+            <?php include "Logo.php"; ?>
+
             <br>
 
             <div class="InformacoesUbs">
 
-                <a href="javascript:history.back()" class="Voltar">
-                    ←
-                </a>
-
                 <form action="Menu.php">
 
                     <div>
-                        <a href="Cadastrocriancas.php">
+                        <a href="cadastrocrianças.html">
                             <button type="button" class="BotaoCadastrar">Cadastro de Crianças</button>
                         </a>
-                        <a href="Alertas.php">
+                        <a href="Alertas.html">
                             <button type="button" class="BotaoCadastrar">Alertas</button>
                         </a>
                         <a href="VacinasDisponiveis.php">
@@ -67,16 +67,11 @@ $DataNascimento = $_SESSION['DataNascimento'];
                         <a href="Mapa.php">
                             <button type="button" class="BotaoCadastrar">Informações da UBS</button>
                         </a>
+                        <a href="Login.php">
+                            <button type="button" class="BotaoCadastrar">Sair</button>
                     </div>
 
                 </form>
-
-                <div class="CartaoLocalizacao" style="text-align: center;">
-                    <h3>Sua localização</h3>
-                    <div id="resultado">
-                        Obtendo sua localização...
-                    </div>
-                </div>
 
                 <script>
 

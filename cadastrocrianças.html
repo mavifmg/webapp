@@ -238,18 +238,15 @@
 
     <div class="ContainerCadastro">
 
-        <a href="Menu.html" class="Voltar">←</a>
+        <a href="Menu.php" class="Voltar">←</a>
 
         <div class="CadastroCard">
 
             <!-- LOGO -->
-
+             
             <div class="Logo">
-                <img
-                    src="imagens/logo.png"
-                    alt="Logo AquiVacina">
+                <?php include "Logo.php"; ?>
             </div>
-
 
             <!-- TÍTULO -->
 
@@ -269,9 +266,7 @@
 
                 <div class="Ilustracao">
 
-                    <img
-                        src="imagens/criancas.png"
-                        alt="Ilustração de criança">
+                    <img src="imagens/criancas.png" alt="Ilustração de criança">
 
                 </div>
 
@@ -280,10 +275,7 @@
 
             <!-- FORMULÁRIO -->
 
-            <form
-                method="POST"
-                action="CadastroCriancas.php"
-            >
+            <form method="POST" action="CadastroCriancas.php">
 
                 <!-- PACIENTE ID -->
 
@@ -291,13 +283,7 @@
                     ID do paciente responsável
                 </label>
 
-                <input
-                    type="number"
-                    id="paciente_id"
-                    name="paciente_id"
-                    placeholder="Digite o ID do paciente"
-                    required
-                >
+                <input type="number" id="paciente_id" name="paciente_id" placeholder="Digite o ID do paciente" required>
 
 
                 <!-- NOME -->
@@ -306,14 +292,8 @@
                     Nome da criança
                 </label>
 
-                <input
-                    type="text"
-                    id="nomeCrianca"
-                    name="nomeCrianca"
-                    placeholder="Digite o nome da criança"
-                    maxlength="150"
-                    required
-                >
+                <input type="text" id="nomeCrianca" name="nomeCrianca" placeholder="Digite o nome da criança"
+                    maxlength="150" required>
 
 
                 <!-- CPF -->
@@ -322,13 +302,7 @@
                     CPF da criança
                 </label>
 
-                <input
-                    type="text"
-                    id="cpf"
-                    name="cpf"
-                    placeholder="Digite o CPF"
-                    maxlength="11"
-                >
+                <input type="text" id="cpf" name="cpf" placeholder="Digite o CPF" maxlength="11">
 
 
                 <!-- DATA DE NASCIMENTO -->
@@ -337,12 +311,7 @@
                     Data de nascimento
                 </label>
 
-                <input
-                    type="date"
-                    id="dataNascimento"
-                    name="dataNascimento"
-                    required
-                >
+                <input type="date" id="dataNascimento" name="dataNascimento" required>
 
 
                 <!-- INDÍGENA / QUILOMBOLA -->
@@ -351,11 +320,7 @@
                     Indígena ou quilombola
                 </label>
 
-                <select
-                    id="indigena"
-                    name="indigena"
-                    required
-                >
+                <select id="indigena" name="indigena" required>
 
                     <option value="">
                         Selecione
@@ -378,19 +343,13 @@
                     Comorbidades
                 </label>
 
-                <textarea
-                    id="comorbidades"
-                    name="comorbidades"
-                    placeholder="Digite as comorbidades, caso existam"
-                ></textarea>
+                <textarea id="comorbidades" name="comorbidades"
+                    placeholder="Digite as comorbidades, caso existam"></textarea>
 
 
                 <!-- BOTÃO -->
 
-                <button
-                    type="submit"
-                    class="BotaoCadastrar"
-                >
+                <button type="submit" class="BotaoCadastrar">
                     Cadastrar criança
                 </button>
 
